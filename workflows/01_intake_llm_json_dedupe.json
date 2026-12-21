@@ -1,0 +1,451 @@
+{
+  "id": "b2b-order-intake-llm-dedupe",
+  "name": "01 — B2B Order Intake (PDF/Text -> SHA-256 Dedupe -> LLM JSON Schema -> ERP + Telegram)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "node-webhook-intake",
+      "name": "Webhook: Receive Order",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [180, 300],
+      "webhookId": "b2b-order-intake-v1",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "b2b-order-intake",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryPropertyName": "attachment"
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_WEBHOOK_AUTH_CREDENTIAL_ID",
+          "name": "Intake Webhook Header Auth"
+        }
+      }
+    },
+    {
+      "id": "node-if-pdf",
+      "name": "Has PDF Attachment?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [420, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-has-binary-pdf",
+              "leftValue": "={{ Boolean($binary && $binary.attachment) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "node-extract-pdf",
+      "name": "Extract Text from PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [660, 180],
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "attachment",
+        "options": {
+          "joinPages": true
+        }
+      }
+    },
+    {
+      "id": "node-normalize-text",
+      "name": "Normalize Input Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300],
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst json = item.json || {};\nconst body = json.body || json;\n\nconst rawText = String(json.text || body.text || body.message || '').trim();\nif (!rawText) {\n  throw new Error('Empty order payload: neither PDF text nor body.text was provided');\n}\n\n// Normalize whitespace so cosmetic formatting changes still hit the same dedupe key\nconst normalizedText = rawText.replace(/\\s+/g, ' ').trim();\nconst sourceChannel = String(body.source || 'webhook').trim().toLowerCase();\nconst externalRef = String(body.external_id || '').trim();\nconst dedupeMaterial = `${sourceChannel}|${externalRef}|${normalizedText.toLowerCase()}`;\n\nreturn [\n  {\n    json: {\n      source_channel: sourceChannel,\n      external_ref: externalRef,\n      raw_text: normalizedText.slice(0, 18000),\n      dedupe_material: dedupeMaterial,\n      received_at: new Date().toISOString()\n    }\n  }\n];"
+      }
+    },
+    {
+      "id": "node-crypto-hash",
+      "name": "Compute SHA-256 Dedupe Key",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1120, 300],
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "value": "={{ $json.dedupe_material }}",
+        "dataPropertyName": "dedupe_key",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "node-redis-check",
+      "name": "Redis: Check Duplicate",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [1340, 300],
+      "parameters": {
+        "operation": "get",
+        "propertyName": "existing_order_record",
+        "key": "=order_intake:{{ $json.dedupe_key }}",
+        "options": {}
+      },
+      "credentials": {
+        "redis": {
+          "id": "REPLACE_WITH_REDIS_CREDENTIAL_ID",
+          "name": "Local n8n Redis"
+        }
+      }
+    },
+    {
+      "id": "node-if-duplicate",
+      "name": "Is Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1560, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-is-dup",
+              "leftValue": "={{ Boolean($json.existing_order_record) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "node-respond-duplicate",
+      "name": "Respond: Duplicate Skipped",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1800, 140],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'duplicate', dedupe_key: $json.dedupe_key, message: 'Order was already processed; LLM and ERP calls skipped.' }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "node-llm-extract",
+      "name": "LLM: Extract Structured Order (JSON Schema)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1800, 360],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.LLM_API_BASE_URL || 'https://api.openai.com/v1' }}/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.LLM_MODEL || 'gpt-4o-mini', temperature: 0, response_format: { type: 'json_schema', json_schema: { name: 'B2BOrderIntake', strict: true, schema: { type: 'object', additionalProperties: false, required: ['customer_name', 'inn', 'contact_email', 'delivery_deadline', 'currency', 'order_items', 'total_amount', 'confidence', 'needs_human_review', 'notes'], properties: { customer_name: { type: 'string' }, inn: { type: ['string', 'null'] }, contact_email: { type: ['string', 'null'] }, delivery_deadline: { type: ['string', 'null'] }, currency: { type: 'string', enum: ['RUB', 'USD', 'EUR', 'CNY'] }, order_items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['sku', 'title', 'qty', 'unit', 'unit_price'], properties: { sku: { type: ['string', 'null'] }, title: { type: 'string' }, qty: { type: 'number' }, unit: { type: 'string' }, unit_price: { type: ['number', 'null'] } } } }, total_amount: { type: ['number', 'null'] }, confidence: { type: 'number' }, needs_human_review: { type: 'boolean' }, notes: { type: 'string' } } } } }, messages: [ { role: 'system', content: 'You are a B2B procurement order parser. Extract structured fields strictly matching the JSON schema. Never fabricate prices or INN values; return null when missing.' }, { role: 'user', content: $json.raw_text } ] }) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_LLM_API_CREDENTIAL_ID",
+          "name": "OpenAI Compatible LLM API"
+        }
+      }
+    },
+    {
+      "id": "node-validate-schema",
+      "name": "Validate JSON Schema & Business Rules",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2040, 360],
+      "parameters": {
+        "jsCode": "const llmResponse = $input.first().json;\nconst prev = $('Compute SHA-256 Dedupe Key').first().json;\nconst rawContent = llmResponse?.choices?.[0]?.message?.content;\n\nif (!rawContent || typeof rawContent !== 'string') {\n  throw new Error('LLM returned empty choices[0].message.content');\n}\n\nlet order;\ntry {\n  order = JSON.parse(rawContent);\n} catch (err) {\n  throw new Error(`Invalid JSON returned by LLM: ${err.message}`);\n}\n\nif (!order.customer_name || String(order.customer_name).trim().length < 2) {\n  throw new Error('Validation failed: customer_name is missing or too short');\n}\n\nif (order.inn !== null && !/^[0-9]{10}([0-9]{2})?$/.test(String(order.inn))) {\n  throw new Error(`Validation failed: invalid Russian INN format (${order.inn})`);\n}\n\nif (!Array.isArray(order.order_items) || order.order_items.length === 0) {\n  throw new Error('Validation failed: order_items must contain at least 1 line item');\n}\n\nlet computedTotal = 0;\nlet hasUnpricedItems = false;\nfor (const line of order.order_items) {\n  if (!line.title || typeof line.qty !== 'number' || line.qty <= 0) {\n    throw new Error(`Validation failed: invalid line item ${JSON.stringify(line)}`);\n  }\n  if (typeof line.unit_price === 'number' && line.unit_price >= 0) {\n    computedTotal += line.qty * line.unit_price;\n  } else {\n    hasUnpricedItems = true;\n  }\n}\n\nconst needsReview = Boolean(\n  order.needs_human_review ||\n  (typeof order.confidence === 'number' && order.confidence < 0.85) ||\n  hasUnpricedItems ||\n  order.inn === null\n);\n\nconst finalTotal = order.total_amount !== null ? order.total_amount : (hasUnpricedItems ? null : Math.round(computedTotal * 100) / 100);\n\nreturn [\n  {\n    json: {\n      dedupe_key: prev.dedupe_key,\n      source_channel: prev.source_channel,\n      external_ref: prev.external_ref,\n      received_at: prev.received_at,\n      order: {\n        ...order,\n        total_amount: finalTotal,\n        needs_human_review: needsReview,\n        items_count: order.order_items.length\n      }\n    }\n  }\n];"
+      }
+    },
+    {
+      "id": "node-erp-push",
+      "name": "HTTP: Push Order to 1C / CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2280, 360],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ERP_WEBHOOK_URL || 'https://erp.example.com/api/v1/orders' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.dedupe_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_ERP_API_CREDENTIAL_ID",
+          "name": "ERP / 1C API Header Auth"
+        }
+      }
+    },
+    {
+      "id": "node-redis-store",
+      "name": "Redis: Mark Dedupe Key (7d TTL)",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [2500, 360],
+      "parameters": {
+        "operation": "set",
+        "key": "=order_intake:{{ $('Validate JSON Schema & Business Rules').first().json.dedupe_key }}",
+        "value": "={{ JSON.stringify({ processed_at: new Date().toISOString(), customer: $('Validate JSON Schema & Business Rules').first().json.order.customer_name }) }}",
+        "expire": true,
+        "ttl": 604800
+      },
+      "credentials": {
+        "redis": {
+          "id": "REPLACE_WITH_REDIS_CREDENTIAL_ID",
+          "name": "Local n8n Redis"
+        }
+      }
+    },
+    {
+      "id": "node-telegram-summary",
+      "name": "Telegram: Notify Sales Manager",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2720, 360],
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_SALES_CHAT_ID }}",
+        "text": "={{ (() => { const d = $('Validate JSON Schema & Business Rules').first().json; const o = d.order; const esc = (s) => String(s ?? '—').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const flag = o.needs_human_review ? '⚠️ Требует проверки менеджера' : '✅ Авто-подтверждено'; return `📦 <b>Новая B2B-заявка</b>\\n${flag}\\n• Клиент: <b>${esc(o.customer_name)}</b> (ИНН: <code>${esc(o.inn)}</code>)\\n• Позиций: <b>${o.items_count}</b> | Сумма: <b>${o.total_amount !== null ? o.total_amount + ' ' + esc(o.currency) : 'требует расчёта'}</b>\\n• Ключ идемпотентности: <code>${d.dedupe_key.slice(0, 12)}</code>`; })() }}",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_TELEGRAM_CREDENTIAL_ID",
+          "name": "Ops & Sales Telegram Bot"
+        }
+      }
+    },
+    {
+      "id": "node-respond-created",
+      "name": "Respond: 201 Processed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2940, 360],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'processed', dedupe_key: $('Validate JSON Schema & Business Rules').first().json.dedupe_key, needs_human_review: $('Validate JSON Schema & Business Rules').first().json.order.needs_human_review, items_count: $('Validate JSON Schema & Business Rules').first().json.order.items_count }) }}",
+        "options": {
+          "responseCode": 201
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: Receive Order": {
+      "main": [
+        [
+          {
+            "node": "Has PDF Attachment?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has PDF Attachment?": {
+      "main": [
+        [
+          {
+            "node": "Extract Text from PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Input Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text from PDF": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input Payload": {
+      "main": [
+        [
+          {
+            "node": "Compute SHA-256 Dedupe Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute SHA-256 Dedupe Key": {
+      "main": [
+        [
+          {
+            "node": "Redis: Check Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redis: Check Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Is Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Respond: Duplicate Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "LLM: Extract Structured Order (JSON Schema)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM: Extract Structured Order (JSON Schema)": {
+      "main": [
+        [
+          {
+            "node": "Validate JSON Schema & Business Rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate JSON Schema & Business Rules": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Push Order to 1C / CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Push Order to 1C / CRM": {
+      "main": [
+        [
+          {
+            "node": "Redis: Mark Dedupe Key (7d TTL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redis: Mark Dedupe Key (7d TTL)": {
+      "main": [
+        [
+          {
+            "node": "Telegram: Notify Sales Manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: Notify Sales Manager": {
+      "main": [
+        [
+          {
+            "node": "Respond: 201 Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "errorWorkflow": "global-error-notifier-telegram"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "production"
+    },
+    {
+      "name": "llm-intake"
+    }
+  ]
+}

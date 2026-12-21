@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "B2BOrderIntake",
+  "description": "Strict structured output schema for extracting B2B procurement orders from PDF or free-form text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "customer_name",
+    "inn",
+    "contact_email",
+    "delivery_deadline",
+    "currency",
+    "order_items",
+    "total_amount",
+    "confidence",
+    "needs_human_review",
+    "notes"
+  ],
+  "properties": {
+    "customer_name": {
+      "type": "string",
+      "minLength": 2,
+      "description": "Legal entity or buyer name"
+    },
+    "inn": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{10}([0-9]{2})?$",
+      "description": "Russian tax ID (10 or 12 digits), or null if absent"
+    },
+    "contact_email": {
+      "type": ["string", "null"],
+      "description": "Buyer contact email or null if absent"
+    },
+    "delivery_deadline": {
+      "type": ["string", "null"],
+      "description": "Requested delivery date in ISO YYYY-MM-DD or null"
+    },
+    "currency": {
+      "type": "string",
+      "enum": ["RUB", "USD", "EUR", "CNY"]
+    },
+    "order_items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sku", "title", "qty", "unit", "unit_price"],
+        "properties": {
+          "sku": {
+            "type": ["string", "null"]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1
+          },
+          "unit_price": {
+            "type": ["number", "null"],
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "total_amount": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "needs_human_review": {
+      "type": "boolean"
+    },
+    "notes": {
+      "type": "string"
+    }
+  }
+}

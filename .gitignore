@@ -1,0 +1,11 @@
+.env
+backups/
+*.dump
+*.sql
+*.tar.gz
+*.prom
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.DS_Store

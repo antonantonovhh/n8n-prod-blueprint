@@ -1,0 +1,49 @@
+name: CI — Tests, Compose, Caddyfile & n8n Code-Node JS Syntax
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests (workflows, schema, backup script, stack configs)
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate Docker Compose Queue Mode config
+        run: docker compose --env-file .env.example config -q
+
+      - name: Validate Caddyfile with official Caddy binary
+        run: |
+          docker run --rm \
+            -e N8N_DOMAIN=n8n.example.com \
+            -v "${PWD}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.8-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Validate JavaScript syntax inside all n8n Code nodes
+        run: |
+          node -e '
+            const fs = require("fs");
+            const vm = require("vm");
+            for (const file of ["workflows/01_intake_llm_json_dedupe.json", "workflows/02_global_error_handler_telegram.json"]) {
+              const wf = JSON.parse(fs.readFileSync(file, "utf8"));
+              for (const node of wf.nodes) {
+                if (node.type === "n8n-nodes-base.code" && node.parameters && node.parameters.jsCode) {
+                  const wrapped = `async function _n8n_node($input, $json, $binary, $env, $) {\n${node.parameters.jsCode}\n}`;
+                  new vm.Script(wrapped, { filename: `${file}::${node.name}` });
+                  console.log(`JS OK: ${file} -> ${node.name}`);
+                }
+              }
+            }
+          '

@@ -1,0 +1,23 @@
+{
+	admin off
+}
+
+{$N8N_DOMAIN} {
+	encode zstd gzip
+
+	# Block external access to Prometheus /metrics endpoint (scrape over internal network or SSH tunnel only)
+	@metrics path /metrics*
+	respond @metrics 403
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy n8n-main:5678 {
+		flush_interval -1
+	}
+}

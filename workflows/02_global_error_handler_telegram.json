@@ -1,0 +1,116 @@
+{
+  "id": "global-error-notifier-telegram",
+  "name": "02 — Global Error Handler (Classify -> Sanitize -> Redis DLQ -> Telegram Ops Alert)",
+  "active": true,
+  "nodes": [
+    {
+      "id": "node-error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [220, 300],
+      "parameters": {}
+    },
+    {
+      "id": "node-classify-sanitize",
+      "name": "Classify Error & Sanitize Secrets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300],
+      "parameters": {
+        "jsCode": "const payload = $input.first().json || {};\nconst workflow = payload.workflow || {};\nconst execution = payload.execution || {};\nconst err = execution.error || {};\n\nconst workflowName = String(workflow.name || 'Unknown Workflow');\nconst workflowId = String(workflow.id || 'n/a');\nconst executionId = String(execution.id || 'n/a');\nconst executionUrl = String(execution.url || '');\nconst failedNode = String(execution.lastNodeExecuted || err.node?.name || 'Unknown Node');\nconst rawMessage = String(err.message || err.description || 'Unhandled workflow error');\n\n// Redact tokens, API keys, and passwords before sending error messages to Telegram/DLQ\nconst redactSecrets = (text) =>\n  String(text)\n    .replace(/Bearer\\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')\n    .replace(/sk-[A-Za-z0-9_-]{12,}/g, 'sk-[REDACTED]')\n    .replace(/bot\\d+:[A-Za-z0-9_-]{20,}/g, 'bot[REDACTED]')\n    .replace(/(password|token|secret|api[_-]?key)\\s*[:=]\\s*[^\\s,;\"']+/gi, '$1=[REDACTED]');\n\nconst escapeHtml = (text) =>\n  String(text)\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n\nconst safeMessage = redactSecrets(rawMessage).slice(0, 500);\nconst lower = safeMessage.toLowerCase();\n\nlet severity = 'CRITICAL';\nlet actionHint = 'Inspect failed node input/output in n8n UI and replay from Redis DLQ after fix.';\n\nif (lower.includes('429') || lower.includes('rate limit') || lower.includes('timeout') || lower.includes('etimedout')) {\n  severity = 'WARNING';\n  actionHint = 'Transient upstream rate-limit/timeout. Verify retries or replay execution in 2-5 minutes.';\n} else if (lower.includes('401') || lower.includes('403') || lower.includes('unauthorized')) {\n  severity = 'CRITICAL';\n  actionHint = 'Credential/API key rejected. Rotate or re-validate credentials in n8n immediately.';\n} else if (lower.includes('validation failed') || lower.includes('invalid json')) {\n  severity = 'WARNING';\n  actionHint = 'Input payload or LLM JSON schema validation rejected data. Review source document.';\n}\n\nconst icon = severity === 'CRITICAL' ? '🔴' : '🟡';\nconst urlLine = executionUrl ? `\\n• Execution UI: ${escapeHtml(executionUrl)}` : '';\n\nconst telegramHtml = [\n  `${icon} <b>n8n Workflow Error [${severity}]</b>`,\n  `• Workflow: <b>${escapeHtml(workflowName)}</b> (<code>${escapeHtml(workflowId)}</code>)`,\n  `• Failed Node: <code>${escapeHtml(failedNode)}</code>`,\n  `• Execution ID: <code>${escapeHtml(executionId)}</code>`,\n  `• Error: <code>${escapeHtml(safeMessage)}</code>`,\n  `• Next Action: ${escapeHtml(actionHint)}${urlLine}`\n].join('\\n');\n\nconst dlqRecord = {\n  timestamp: new Date().toISOString(),\n  severity,\n  workflow_id: workflowId,\n  workflow_name: workflowName,\n  execution_id: executionId,\n  execution_url: executionUrl,\n  failed_node: failedNode,\n  error_message: safeMessage\n};\n\nreturn [\n  {\n    json: {\n      severity,\n      failed_node: failedNode,\n      telegram_html: telegramHtml,\n      dlq_json: JSON.stringify(dlqRecord)\n    }\n  }\n];"
+      }
+    },
+    {
+      "id": "node-redis-dlq",
+      "name": "Redis: Push Incident to Dead-Letter Queue",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [740, 300],
+      "parameters": {
+        "operation": "push",
+        "list": "n8n:dead_letter_queue",
+        "messageData": "={{ $json.dlq_json }}",
+        "tail": false
+      },
+      "credentials": {
+        "redis": {
+          "id": "REPLACE_WITH_REDIS_CREDENTIAL_ID",
+          "name": "Local n8n Redis"
+        }
+      }
+    },
+    {
+      "id": "node-telegram-ops-alert",
+      "name": "Telegram: Send Ops Error Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1000, 300],
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_OPS_CHAT_ID }}",
+        "text": "={{ $('Classify Error & Sanitize Secrets').first().json.telegram_html }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_TELEGRAM_CREDENTIAL_ID",
+          "name": "Ops & Sales Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Classify Error & Sanitize Secrets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Error & Sanitize Secrets": {
+      "main": [
+        [
+          {
+            "node": "Redis: Push Incident to Dead-Letter Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redis: Push Incident to Dead-Letter Queue": {
+      "main": [
+        [
+          {
+            "node": "Telegram: Send Ops Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "production"
+    },
+    {
+      "name": "observability"
+    }
+  ]
+}

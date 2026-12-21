@@ -1,0 +1,18 @@
+[Unit]
+Description=Nightly Self-Hosted n8n Backup (Postgres + Workflows + Encrypted Credentials)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/n8n-prod-blueprint
+EnvironmentFile=/opt/n8n-prod-blueprint/.env
+ExecStart=/usr/bin/python3 /opt/n8n-prod-blueprint/scripts/n8n_backup.py \
+  --backup-root /opt/n8n-prod-blueprint/backups \
+  --keep-last 14 \
+  --metrics-out /var/lib/node_exporter/textfile_collector/n8n_backup.prom \
+  --notify-telegram
+Nice=10
+IOSchedulingClass=best-effort
+StandardOutput=journal
+StandardError=journal
