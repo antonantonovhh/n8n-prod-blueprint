@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Self-Hosted n8n Production Blueprint — Interactive Workflow Sandbox</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #12192d;
+      --surface-2: #18223d;
+      --border: #263356;
+      --text: #e6edf8;
+      --muted: #93a4c7;
+      --accent: #ea4b71;
+      --accent-soft: rgba(234, 75, 113, 0.16);
+      --blue: #3b82f6;
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.16);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.16);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 12% 0%, #172342 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    a { color: #7cb3ff; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px 20px 44px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: rgba(18, 25, 45, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 20px;
+      margin-bottom: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), #ff7a59);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .stack-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--mono);
+    }
+
+    .badge.ok { border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
+    .badge.pink { border-color: rgba(234, 75, 113, 0.5); color: #fda4af; }
+
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tab-btn {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover { color: var(--text); border-color: #3f5387; }
+    .tab-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn:hover { border-color: #4d67a6; background: #1e2c4f; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover { background: #d63c62; }
+    .btn.warn { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+    .btn.danger { background: var(--red-soft); border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .grid-main {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 1040px) {
+      .grid-main { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(38, 51, 86, 0.7);
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .card-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .sim-inputs {
+      display: grid;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .preset-chip {
+      cursor: pointer;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+
+    .preset-chip:hover, .preset-chip.active {
+      color: #fff;
+      border-color: var(--blue);
+      background: rgba(59, 130, 246, 0.16);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 82px;
+      background: #0c1324;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      resize: vertical;
+    }
+
+    .canvas-wrap {
+      background:
+        radial-gradient(rgba(147, 164, 199, 0.14) 1px, transparent 1px),
+        #0b1122;
+      background-size: 18px 18px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      min-height: 360px;
+    }
+
+    .node-flow {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      gap: 12px;
+    }
+
+    .node-card {
+      position: relative;
+      cursor: pointer;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 12px;
+      transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .node-card:hover {
+      transform: translateY(-2px);
+      border-color: #4b65a6;
+    }
+
+    .node-card.selected {
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.45);
+      border-color: var(--blue);
+    }
+
+    .node-card.running {
+      border-color: var(--amber);
+      box-shadow: 0 0 0 2px var(--amber-soft);
+    }
+
+    .node-card.success {
+      border-color: var(--green);
+      background: linear-gradient(180deg, rgba(34, 197, 94, 0.1), var(--surface));
+    }
+
+    .node-card.skipped {
+      opacity: 0.48;
+      border-style: dashed;
+    }
+
+    .node-card.error {
+      border-color: var(--red);
+      background: linear-gradient(180deg, rgba(239, 68, 68, 0.15), var(--surface));
+    }
+
+    .node-step {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-family: var(--mono);
+    }
+
+    .node-name {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .node-type {
+      font-size: 11px;
+      color: #8ea6d8;
+      font-family: var(--mono);
+      word-break: break-all;
+    }
+
+    .status-pill {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+
+    .st-idle { background: #1e293b; color: #94a3b8; }
+    .st-running { background: var(--amber-soft); color: #fcd34d; }
+    .st-success { background: var(--green-soft); color: #86efac; }
+    .st-skipped { background: #1e293b; color: #64748b; }
+    .st-error { background: var(--red-soft); color: #fca5a5; }
+
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    @media (max-width: 720px) {
+      .metrics-strip { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .metric-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .metric-label { font-size: 11px; color: var(--muted); }
+    .metric-val { font-size: 18px; font-weight: 800; font-family: var(--mono); margin-top: 2px; }
+
+    pre {
+      margin: 0;
+      background: #0a1020;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      overflow-x: auto;
+      max-height: 310px;
+      color: #d6e4ff;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .inspector-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 960px) {
+      .bottom-grid { grid-template-columns: 1fr; }
+    }
+
+    .tg-bubble {
+      background: #17253d;
+      border: 1px solid #2b426b;
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      white-space: pre-line;
+    }
+
+    .tg-bubble code {
+      background: rgba(11, 16, 32, 0.8);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #93c5fd;
+    }
+
+    .redis-list {
+      display: grid;
+      gap: 8px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+
+    .redis-item {
+      background: #0c1324;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .redis-key { color: #7dd3fc; font-weight: 700; }
+    .redis-val { color: var(--muted); margin-top: 3px; word-break: break-word; }
+
+    .run-banner {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+
+    .run-banner.ok { border-color: rgba(34, 197, 94, 0.5); background: var(--green-soft); color: #dcfce7; }
+    .run-banner.dup { border-color: rgba(59, 130, 246, 0.5); background: rgba(59, 130, 246, 0.16); color: #dbeafe; }
+    .run-banner.err { border-color: rgba(239, 68, 68, 0.55); background: var(--red-soft); color: #fee2e2; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">n8n</div>
+        <div>
+          <h1>Self-Hosted n8n Production Blueprint — Interactive Sandbox</h1>
+          <p>Queue Mode (n8n-main + workers + PostgreSQL 16 + Redis 7 + Caddy HTTPS) · Живая песочница обоих JSON-воркфлоу без логина</p>
+        </div>
+      </div>
+      <div class="stack-badges">
+        <span class="badge pink">EXECUTIONS_MODE=queue</span>
+        <span class="badge ok">PostgreSQL 16 + Redis 7 AOF</span>
+        <span class="badge">Caddy TLS · /metrics 403</span>
+        <span class="badge"><a href="https://github.com/antonantonovhh/n8n-prod-blueprint" target="_blank" rel="noopener">GitHub Repo ↗</a></span>
+      </div>
+    </header>
+
+    <div class="controls-bar">
+      <div class="tabs">
+        <button id="tab-wf1" class="tab-btn active" type="button">01 — B2B Order Intake (PDF/Text → Dedupe → LLM → 1C)</button>
+        <button id="tab-wf2" class="tab-btn" type="button">02 — Global Error Handler (Redact Secrets → Redis DLQ → Telegram)</button>
+      </div>
+      <div class="actions">
+        <a class="btn" href="https://raw.githubusercontent.com/antonantonovhh/n8n-prod-blueprint/main/workflows/01_intake_llm_json_dedupe.json" target="_blank" rel="noopener">⬇ Workflow 01 (.json)</a>
+        <a class="btn" href="https://raw.githubusercontent.com/antonantonovhh/n8n-prod-blueprint/main/workflows/02_global_error_handler_telegram.json" target="_blank" rel="noopener">⬇ Workflow 02 (.json)</a>
+        <a class="btn" href="https://raw.githubusercontent.com/antonantonovhh/n8n-prod-blueprint/main/schemas/order_intake.schema.json" target="_blank" rel="noopener">📄 JSON Schema</a>
+      </div>
+    </div>
+
+    <div class="grid-main">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 id="canvas-title" class="card-title">01 — B2B Order Intake Workflow</h2>
+            <div class="card-sub">Кликните по любому узлу, чтобы посмотреть его конфигурацию, JS-код и выходной JSON</div>
+          </div>
+          <button id="btn-clear-redis" class="btn" type="button">🧹 Очистить Redis</button>
+        </div>
+
+        <div id="wf1-controls" class="sim-inputs">
+          <div class="preset-row">
+            <span class="card-sub">Пресет заявки:</span>
+            <button class="preset-chip active" data-preset="pdf_valid" type="button">📎 PDF-заявка ООО «ВолгаСнаб» (ИНН + цены)</button>
+            <button class="preset-chip" data-preset="text_review" type="button">📝 Текст без цены (флаг ручной проверки)</button>
+            <button class="preset-chip" data-preset="bad_inn" type="button">⚠️ Битый ИНН (отклонит JSON Schema)</button>
+          </div>
+          <textarea id="order-input" aria-label="Текст входящей B2B-заявки"></textarea>
+          <div class="actions">
+            <button id="btn-run-wf1" class="btn primary" type="button">▶ Отправить заявку (Webhook POST)</button>
+            <button id="btn-sim-401" class="btn danger" type="button">⚡ Сбой 401 + утечка токена</button>
+            <button id="btn-sim-429" class="btn warn" type="button">⚡ Сбой 429 Rate Limit</button>
+          </div>
+        </div>
+
+        <div id="wf2-controls" class="sim-inputs" hidden>
+          <div class="actions">
+            <button id="btn-wf2-401" class="btn danger" type="button">⚡ Симулировать 401 (Bearer + sk- секрет)</button>
+            <button id="btn-wf2-429" class="btn warn" type="button">⚡ Симулировать 429 / Timeout</button>
+            <button id="btn-wf2-schema" class="btn" type="button">⚡ Симулировать Validation Failed</button>
+          </div>
+        </div>
+
+        <div class="canvas-wrap">
+          <div id="node-flow" class="node-flow"></div>
+          <div id="run-banner" class="run-banner" hidden></div>
+        </div>
+
+        <div class="metrics-strip">
+          <div class="metric-box">
+            <div class="metric-label">Обработано заявок</div>
+            <div id="m-processed" class="metric-val">0</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Отсечено дублей (Redis)</div>
+            <div id="m-dupes" class="metric-val">0</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Сэкономлено вызовов LLM</div>
+            <div id="m-saved" class="metric-val">0</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Инцидентов в Redis DLQ</div>
+            <div id="m-dlq" class="metric-val">0</div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="card">
+        <div class="card-header">
+          <div>
+            <h2 id="inspector-title" class="card-title">Node Inspector</h2>
+            <div id="inspector-type" class="card-sub">Выберите узел на схеме слева</div>
+          </div>
+          <span id="inspector-status" class="status-pill st-idle">idle</span>
+        </div>
+        <div id="inspector-meta" class="inspector-meta"></div>
+        <div class="card-sub" style="margin-bottom:6px;">Конфигурация / логика узла (из реального n8n JSON):</div>
+        <pre id="inspector-config"></pre>
+        <div class="card-sub" style="margin:12px 0 6px;">Последний Output JSON этого узла:</div>
+        <pre id="inspector-output">{ "hint": "Нажмите «Отправить заявку» или симуляцию сбоя для живого прогона." }</pre>
+      </aside>
+    </div>
+
+    <div class="bottom-grid">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Telegram Bot Output Preview (HTML)</h2>
+            <div class="card-sub">Итоговое уведомление менеджеру или Ops-алерт после экранирования и очистки секретов</div>
+          </div>
+        </div>
+        <div id="tg-preview" class="tg-bubble">Ожидает запуска воркфлоу… Нажмите «▶ Отправить заявку», чтобы увидеть отчёт менеджера, или кнопку сбоя — чтобы увидеть Ops-алерт с вырезанием токенов.</div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Redis 7 Live State (Dedupe Keys + Dead-Letter Queue)</h2>
+            <div class="card-sub">Повторная отправка той же заявки попадёт в Redis HIT (TTL 7 дней)</div>
+          </div>
+        </div>
+        <div id="redis-list" class="redis-list">
+          <div class="redis-item">
+            <div class="redis-key">(empty)</div>
+            <div class="redis-val">Ключей идемпотентности и записей в n8n:dead_letter_queue пока нет.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const PRESETS = {
+      pdf_valid: {
+        hasPdf: true,
+        source: "email_pdf",
+        externalId: "REQ-2026-8841",
+        text: "Заявка на поставку №8841 от ООО «ВолгаСнаб» (ИНН 6315004120, supply@volgasnab.ru). Срок поставки до 2026-12-28.\n1. Труба ПВХ Sinikon DN110 3м (арт. DEMO-001) — 8 шт. по 2038 RUB\n2. Клапан обратный DN110 (арт. DEMO-009) — 2 шт. по 8621 RUB\n3. Муфта DN110 (арт. DEMO-006) — 14 шт. по 265 RUB"
+      },
+      text_review: {
+        hasPdf: false,
+        source: "telegram_webhook",
+        externalId: "TG-4402",
+        text: "Добрый день! ООО «СамараПром» просит счёт на Тройник DN160/110 45° — 4 шт. Цена по запросу, отгрузка срочно."
+      },
+      bad_inn: {
+        hasPdf: false,
+        source: "webhook",
+        externalId: "BAD-991",
+        text: "Заявка от ИП Тестов (ИНН 12345 — ошибка в реквизите): Заглушка DN110 — 10 шт. по 190 RUB."
+      }
+    };
+
+    const WF1_NODES = [
+      {
+        id: "webhook",
+        step: "01",
+        name: "Webhook: Receive Order",
+        type: "n8n-nodes-base.webhook",
+        config: { httpMethod: "POST", path: "b2b-order-intake", authentication: "headerAuth", responseMode: "responseNode" }
+      },
+      {
+        id: "if_pdf",
+        step: "02",
+        name: "Has PDF Attachment?",
+        type: "n8n-nodes-base.if",
+        config: { condition: "Boolean($binary && $binary.attachment) === true" }
+      },
+      {
+        id: "extract_pdf",
+        step: "03",
+        name: "Extract Text from PDF",
+        type: "n8n-nodes-base.extractFromFile",
+        config: { operation: "pdf", binaryPropertyName: "attachment", joinPages: true }
+      },
+      {
+        id: "normalize",
+        step: "04",
+        name: "Normalize Input Payload",
+        type: "n8n-nodes-base.code",
+        config: "const normalizedText = rawText.replace(/\\s+/g, ' ').trim();\nconst dedupeMaterial = `${sourceChannel}|${externalRef}|${normalizedText.toLowerCase()}`;"
+      },
+      {
+        id: "crypto",
+        step: "05",
+        name: "Compute SHA-256 Dedupe Key",
+        type: "n8n-nodes-base.crypto",
+        config: { action: "hash", type: "SHA256", encoding: "hex", dataPropertyName: "dedupe_key" }
+      },
+      {
+        id: "redis_get",
+        step: "06",
+        name: "Redis: Check Duplicate",
+        type: "n8n-nodes-base.redis",
+        config: { operation: "get", key: "order_intake:{{ $json.dedupe_key }}" }
+      },
+      {
+        id: "if_dup",
+        step: "07",
+        name: "Is Duplicate?",
+        type: "n8n-nodes-base.if",
+        config: { condition: "Boolean($json.existing_order_record) === true" }
+      },
+      {
+        id: "resp_dup",
+        step: "08A",
+        name: "Respond: Duplicate Skipped",
+        type: "n8n-nodes-base.respondToWebhook",
+        config: { responseCode: 200, body: { status: "duplicate", message: "LLM and ERP calls skipped." } }
+      },
+      {
+        id: "llm",
+        step: "08B",
+        name: "LLM: Extract Structured Order",
+        type: "n8n-nodes-base.httpRequest",
+        config: { model: "gpt-4o-mini", temperature: 0, response_format: { type: "json_schema", strict: true }, retryOnFail: true, maxTries: 3 }
+      },
+      {
+        id: "validate",
+        step: "09",
+        name: "Validate JSON Schema & Rules",
+        type: "n8n-nodes-base.code",
+        config: "Check customer_name >= 2 chars, INN regex /^[0-9]{10}([0-9]{2})?$/, items >= 1, qty > 0, needs_human_review if confidence < 0.85 or unpriced."
+      },
+      {
+        id: "erp",
+        step: "10",
+        name: "HTTP: Push Order to 1C / CRM",
+        type: "n8n-nodes-base.httpRequest",
+        config: { method: "POST", header: "Idempotency-Key: {{ $json.dedupe_key }}", retryOnFail: true, maxTries: 3 }
+      },
+      {
+        id: "redis_set",
+        step: "11",
+        name: "Redis: Mark Dedupe (7d TTL)",
+        type: "n8n-nodes-base.redis",
+        config: { operation: "set", expire: true, ttl: 604800 }
+      },
+      {
+        id: "tg_sales",
+        step: "12",
+        name: "Telegram: Notify Sales Manager",
+        type: "n8n-nodes-base.telegram",
+        config: { parse_mode: "HTML", htmlEscaping: true }
+      },
+      {
+        id: "resp_ok",
+        step: "13",
+        name: "Respond: 201 Processed",
+        type: "n8n-nodes-base.respondToWebhook",
+        config: { responseCode: 201, status: "processed" }
+      }
+    ];
+
+    const WF2_NODES = [
+      {
+        id: "err_trigger",
+        step: "01",
+        name: "Error Trigger",
+        type: "n8n-nodes-base.errorTrigger",
+        config: { linkedFrom: "settings.errorWorkflow = 'global-error-notifier-telegram'" }
+      },
+      {
+        id: "err_classify",
+        step: "02",
+        name: "Classify Error & Sanitize Secrets",
+        type: "n8n-nodes-base.code",
+        config: "Redacts Bearer tokens, sk-* keys, bot123:* tokens, password=*, classifies CRITICAL vs WARNING, escapes HTML."
+      },
+      {
+        id: "err_dlq",
+        step: "03",
+        name: "Redis: Push Incident to DLQ",
+        type: "n8n-nodes-base.redis",
+        config: { operation: "push", list: "n8n:dead_letter_queue" }
+      },
+      {
+        id: "err_tg",
+        step: "04",
+        name: "Telegram: Send Ops Error Alert",
+        type: "n8n-nodes-base.telegram",
+        config: { parse_mode: "HTML", disable_web_page_preview: true }
+      }
+    ];
+
+    const state = {
+      activeTab: "wf1",
+      activePreset: "pdf_valid",
+      selectedNodeId: "webhook",
+      statuses: {},
+      outputs: {},
+      redisDedupe: new Map(),
+      redisDlq: [],
+      metrics: { processed: 0, dupes: 0, saved: 0, dlq: 0 }
+    };
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const escHtml = (s) => String(s ?? "—").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+    async function sha256Hex(str) {
+      if (window.crypto && window.crypto.subtle) {
+        const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      }
+      // Deterministic fallback for non-secure contexts (e.g. plain HTTP)
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return ("fallback" + (h >>> 0).toString(16).padStart(8, "0")).repeat(4).slice(0, 64);
+    }
+
+    function redactSecrets(text) {
+      return String(text)
+        .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
+        .replace(/sk-[A-Za-z0-9_-]{12,}/g, "sk-[REDACTED]")
+        .replace(/bot\d+:[A-Za-z0-9_-]{20,}/g, "bot[REDACTED]")
+        .replace(/(password|token|secret|api[_-]?key)\s*[:=]\s*[^\s,;"']+/gi, "$1=[REDACTED]");
+    }
+
+    function currentNodes() {
+      return state.activeTab === "wf1" ? WF1_NODES : WF2_NODES;
+    }
+
+    function renderCanvas() {
+      const wrap = document.getElementById("node-flow");
+      wrap.innerHTML = "";
+      for (const n of currentNodes()) {
+        const st = state.statuses[n.id] || "idle";
+        const el = document.createElement("div");
+        el.className = `node-card ${st} ${state.selectedNodeId === n.id ? "selected" : ""}`;
+        el.innerHTML = `
+          <div class="node-step">
+            <span>#${n.step}</span>
+            <span class="status-pill st-${st}">${st}</span>
+          </div>
+          <div class="node-name">${escHtml(n.name)}</div>
+          <div class="node-type">${escHtml(n.type)}</div>
+        `;
+        el.addEventListener("click", () => {
+          state.selectedNodeId = n.id;
+          renderCanvas();
+          renderInspector();
+        });
+        wrap.appendChild(el);
+      }
+    }
+
+    function renderInspector() {
+      const node = currentNodes().find((n) => n.id === state.selectedNodeId) || currentNodes()[0];
+      if (!node) return;
+      const st = state.statuses[node.id] || "idle";
+      document.getElementById("inspector-title").textContent = `${node.step}. ${node.name}`;
+      document.getElementById("inspector-type").textContent = node.type;
+      const pill = document.getElementById("inspector-status");
+      pill.textContent = st;
+      pill.className = `status-pill st-${st}`;
+      document.getElementById("inspector-config").textContent =
+        typeof node.config === "string" ? node.config : JSON.stringify(node.config, null, 2);
+      const out = state.outputs[node.id];
+      document.getElementById("inspector-output").textContent = out
+        ? JSON.stringify(out, null, 2)
+        : '{ "info": "Узел ещё не выполнялся в текущем прогоне." }';
+    }
+
+    function renderMetricsAndRedis() {
+      document.getElementById("m-processed").textContent = state.metrics.processed;
+      document.getElementById("m-dupes").textContent = state.metrics.dupes;
+      document.getElementById("m-saved").textContent = state.metrics.saved;
+      document.getElementById("m-dlq").textContent = state.metrics.dlq;
+
+      const list = document.getElementById("redis-list");
+      list.innerHTML = "";
+      if (state.redisDedupe.size === 0 && state.redisDlq.length === 0) {
+        list.innerHTML = `<div class="redis-item"><div class="redis-key">(empty)</div><div class="redis-val">Ключей идемпотентности и записей в n8n:dead_letter_queue пока нет.</div></div>`;
+        return;
+      }
+      for (const [k, v] of state.redisDedupe.entries()) {
+        const div = document.createElement("div");
+        div.className = "redis-item";
+        div.innerHTML = `<div class="redis-key">SET ${escHtml(k)} (TTL 604800s)</div><div class="redis-val">${escHtml(JSON.stringify(v))}</div>`;
+        list.appendChild(div);
+      }
+      for (const rec of state.redisDlq) {
+        const div = document.createElement("div");
+        div.className = "redis-item";
+        div.innerHTML = `<div class="redis-key" style="color:#fca5a5;">LPUSH n8n:dead_letter_queue [${escHtml(rec.severity)}]</div><div class="redis-val">${escHtml(JSON.stringify(rec))}</div>`;
+        list.appendChild(div);
+      }
+    }
+
+    function setBanner(kind, text) {
+      const b = document.getElementById("run-banner");
+      if (!text) {
+        b.hidden = true;
+        return;
+      }
+      b.hidden = false;
+      b.className = `run-banner ${kind}`;
+      b.textContent = text;
+    }
+
+    function parseDemoOrder(rawText) {
+      const innMatch = rawText.match(/ИНН\s*([0-9]{4,15})/i);
+      const emailMatch = rawText.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+      const dateMatch = rawText.match(/\d{4}-\d{2}-\d{2}/);
+      const orgMatch = rawText.match(/(ООО|АО|ИП)\s+[«"]?[^»"\n(,]{2,40}[»"]?/i);
+
+      if (rawText.includes("Труба ПВХ")) {
+        return {
+          customer_name: orgMatch ? orgMatch[0].trim() : "ООО «ВолгаСнаб»",
+          inn: innMatch ? innMatch[1] : "6315004120",
+          contact_email: emailMatch ? emailMatch[0] : "supply@volgasnab.ru",
+          delivery_deadline: dateMatch ? dateMatch[0] : "2026-12-28",
+          currency: "RUB",
+          order_items: [
+            { sku: "DEMO-001", title: "Труба ПВХ Sinikon DN110 3м", qty: 8, unit: "шт", unit_price: 2038 },
+            { sku: "DEMO-009", title: "Клапан обратный DN110", qty: 2, unit: "шт", unit_price: 8621 },
+            { sku: "DEMO-006", title: "Муфта DN110", qty: 14, unit: "шт", unit_price: 265 }
+          ],
+          total_amount: 37256,
+          confidence: 0.96,
+          needs_human_review: false,
+          notes: "All line items priced and INN verified"
+        };
+      }
+      if (rawText.includes("12345")) {
+        return {
+          customer_name: "ИП Тестов",
+          inn: "12345",
+          contact_email: null,
+          delivery_deadline: null,
+          currency: "RUB",
+          order_items: [{ sku: null, title: "Заглушка DN110", qty: 10, unit: "шт", unit_price: 190 }],
+          total_amount: 1900,
+          confidence: 0.72,
+          needs_human_review: true,
+          notes: "Suspect INN length"
+        };
+      }
+      return {
+        customer_name: orgMatch ? orgMatch[0].trim() : "ООО «СамараПром»",
+        inn: innMatch ? innMatch[1] : null,
+        contact_email: emailMatch ? emailMatch[0] : null,
+        delivery_deadline: dateMatch ? dateMatch[0] : null,
+        currency: "RUB",
+        order_items: [{ sku: null, title: "Тройник DN160/110 45°", qty: 4, unit: "шт", unit_price: null }],
+        total_amount: null,
+        confidence: 0.81,
+        needs_human_review: true,
+        notes: "Unit price missing — routed to human review"
+      };
+    }
+
+    async function markStep(nodeId, status, output) {
+      state.statuses[nodeId] = status;
+      if (output !== undefined) state.outputs[nodeId] = output;
+      state.selectedNodeId = nodeId;
+      renderCanvas();
+      renderInspector();
+      await sleep(170);
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      document.getElementById("tab-wf1").classList.toggle("active", tab === "wf1");
+      document.getElementById("tab-wf2").classList.toggle("active", tab === "wf2");
+      document.getElementById("wf1-controls").hidden = tab !== "wf1";
+      document.getElementById("wf2-controls").hidden = tab !== "wf2";
+      document.getElementById("canvas-title").textContent =
+        tab === "wf1"
+          ? "01 — B2B Order Intake (PDF/Text → SHA-256 Dedupe → LLM → 1C)"
+          : "02 — Global Error Handler (Classify → Redact Secrets → Redis DLQ → Telegram)";
+      state.selectedNodeId = currentNodes()[0].id;
+      renderCanvas();
+      renderInspector();
+    }
+
+    async function runErrorHandler(failedNode, rawErrorMessage) {
+      switchTab("wf2");
+      for (const n of WF2_NODES) state.statuses[n.id] = "idle";
+      renderCanvas();
+
+      const execId = String(Math.floor(10000 + Math.random() * 89999));
+      const payload = {
+        workflow: { id: "b2b-order-intake-llm-dedupe", name: "01 — B2B Order Intake" },
+        execution: {
+          id: execId,
+          url: `https://n8n.example.com/workflow/b2b-order-intake-llm-dedupe/executions/${execId}`,
+          lastNodeExecuted: failedNode,
+          error: { message: rawErrorMessage }
+        }
+      };
+      await markStep("err_trigger", "success", payload);
+
+      const safeMessage = redactSecrets(rawErrorMessage).slice(0, 500);
+      const lower = safeMessage.toLowerCase();
+      let severity = "CRITICAL";
+      let actionHint = "Inspect failed node input/output in n8n UI and replay from Redis DLQ after fix.";
+      if (lower.includes("429") || lower.includes("rate limit") || lower.includes("timeout")) {
+        severity = "WARNING";
+        actionHint = "Transient upstream rate-limit/timeout. Verify retries or replay execution in 2-5 minutes.";
+      } else if (lower.includes("401") || lower.includes("403") || lower.includes("unauthorized")) {
+        severity = "CRITICAL";
+        actionHint = "Credential/API key rejected. Rotate or re-validate credentials in n8n immediately.";
+      } else if (lower.includes("validation failed") || lower.includes("invalid json")) {
+        severity = "WARNING";
+        actionHint = "Input payload or LLM JSON schema validation rejected data. Review source document.";
+      }
+
+      const icon = severity === "CRITICAL" ? "🔴" : "🟡";
+      const tgHtml =
+        `${icon} <b>n8n Workflow Error [${severity}]</b>\n` +
+        `• Workflow: <b>01 — B2B Order Intake</b> (<code>b2b-order-intake-llm-dedupe</code>)\n` +
+        `• Failed Node: <code>${escHtml(failedNode)}</code>\n` +
+        `• Execution ID: <code>${execId}</code>\n` +
+        `• Error: <code>${escHtml(safeMessage)}</code>\n` +
+        `• Next Action: ${escHtml(actionHint)}\n` +
+        `• Execution UI: ${escHtml(payload.execution.url)}`;
+
+      const dlqRecord = {
+        timestamp: new Date().toISOString(),
+        severity,
+        workflow_id: payload.workflow.id,
+        execution_id: execId,
+        failed_node: failedNode,
+        error_message: safeMessage
+      };
+
+      await markStep("err_classify", "success", {
+        severity,
+        secrets_redacted: rawErrorMessage !== safeMessage,
+        sanitized_message: safeMessage,
+        action_hint: actionHint
+      });
+
+      state.redisDlq.unshift(dlqRecord);
+      state.metrics.dlq += 1;
+      await markStep("err_dlq", "success", { list: "n8n:dead_letter_queue", pushed: dlqRecord });
+
+      document.getElementById("tg-preview").innerHTML = tgHtml;
+      await markStep("err_tg", "success", { chat_id: "TELEGRAM_OPS_CHAT_ID", sent: true, parse_mode: "HTML" });
+      renderMetricsAndRedis();
+      setBanner("err", `Workflow 02 отработал сбой узла «${failedNode}» [${severity}]: секреты очищены, инцидент записан в Redis DLQ, алерт отправлен в Telegram.`);
+    }
+
+    async function runWorkflow1(injectFailure = null) {
+      switchTab("wf1");
+      setBanner("", "");
+      for (const n of WF1_NODES) state.statuses[n.id] = "idle";
+      renderCanvas();
+
+      const rawText = document.getElementById("order-input").value.trim();
+      const preset = PRESETS[state.activePreset] || PRESETS.pdf_valid;
+
+      await markStep("webhook", "success", {
+        headers: { "x-webhook-token": "[VERIFIED]" },
+        source: preset.source,
+        has_binary_pdf: preset.hasPdf
+      });
+
+      await markStep("if_pdf", "success", { has_pdf_attachment: preset.hasPdf });
+      if (preset.hasPdf) {
+        await markStep("extract_pdf", "success", { pages: 1, extracted_chars: rawText.length });
+      } else {
+        state.statuses["extract_pdf"] = "skipped";
+      }
+
+      const normalized = rawText.replace(/\s+/g, " ").trim();
+      const material = `${preset.source}|${preset.externalId}|${normalized.toLowerCase()}`;
+      await markStep("normalize", "success", { source_channel: preset.source, external_ref: preset.externalId, raw_text: normalized });
+
+      const dedupeKey = await sha256Hex(material);
+      await markStep("crypto", "success", { algorithm: "SHA256", dedupe_key: dedupeKey });
+
+      const redisKey = `order_intake:${dedupeKey}`;
+      const existing = state.redisDedupe.get(redisKey) || null;
+      await markStep("redis_get", "success", { key: redisKey, hit: Boolean(existing), existing_order_record: existing });
+
+      await markStep("if_dup", "success", { is_duplicate: Boolean(existing) });
+
+      if (existing && !injectFailure) {
+        for (const id of ["llm", "validate", "erp", "redis_set", "tg_sales", "resp_ok"]) state.statuses[id] = "skipped";
+        state.metrics.dupes += 1;
+        state.metrics.saved += 1;
+        await markStep("resp_dup", "success", {
+          http_status: 200,
+          status: "duplicate",
+          dedupe_key: dedupeKey,
+          message: "Order was already processed; LLM and ERP calls skipped."
+        });
+        renderMetricsAndRedis();
+        setBanner("dup", `⚡ Redis HIT! Дубликат заявки (${dedupeKey.slice(0, 12)}…) отсечён со статусом 200 OK — вызовы LLM и 1С пропущены.`);
+        return;
+      }
+
+      state.statuses["resp_dup"] = "skipped";
+
+      if (injectFailure === "401") {
+        await markStep("llm", "error", { status: 401, error: "401 Unauthorized: Bearer eyJhbGciOiJIUzI1NiJ9.demoSecretToken rejected for key sk-live-9876543210abcdef" });
+        await sleep(350);
+        await runErrorHandler(
+          "LLM: Extract Structured Order (JSON Schema)",
+          "401 Unauthorized: Bearer eyJhbGciOiJIUzI1NiJ9.demoSecretToken rejected for key sk-live-9876543210abcdef"
+        );
+        return;
+      }
+
+      if (injectFailure === "429") {
+        await markStep("llm", "error", { status: 429, retries_exhausted: 3, error: "429 Too Many Requests: upstream rate limit exceeded after 3 retries" });
+        await sleep(350);
+        await runErrorHandler(
+          "LLM: Extract Structured Order (JSON Schema)",
+          "429 Too Many Requests: upstream rate limit exceeded after 3 retries"
+        );
+        return;
+      }
+
+      const parsed = parseDemoOrder(rawText);
+      await markStep("llm", "success", { model: "gpt-4o-mini", response_format: "json_schema (strict)", parsed_order: parsed });
+
+      // Real INN & items validation matching Workflow 01 JS code
+      if (parsed.inn !== null && !/^[0-9]{10}([0-9]{2})?$/.test(String(parsed.inn))) {
+        const errText = `Validation failed: invalid Russian INN format (${parsed.inn})`;
+        await markStep("validate", "error", { error: errText });
+        await sleep(350);
+        await runErrorHandler("Validate JSON Schema & Business Rules", errText);
+        return;
+      }
+
+      const hasUnpriced = parsed.order_items.some((x) => typeof x.unit_price !== "number");
+      const needsReview = Boolean(parsed.needs_human_review || parsed.confidence < 0.85 || hasUnpriced || parsed.inn === null);
+      const validated = {
+        dedupe_key: dedupeKey,
+        order: { ...parsed, needs_human_review: needsReview, items_count: parsed.order_items.length }
+      };
+      await markStep("validate", "success", validated);
+
+      await markStep("erp", "success", {
+        endpoint: "POST https://erp.example.com/api/v1/orders",
+        headers: { "Idempotency-Key": dedupeKey },
+        http_status: 201
+      });
+
+      const cacheVal = { processed_at: new Date().toISOString(), customer: parsed.customer_name };
+      state.redisDedupe.set(redisKey, cacheVal);
+      await markStep("redis_set", "success", { key: redisKey, ttl_seconds: 604800, value: cacheVal });
+
+      const flag = needsReview ? "⚠️ Требует проверки менеджера" : "✅ Авто-подтверждено";
+      const sumTxt = parsed.total_amount !== null ? `${parsed.total_amount} ${escHtml(parsed.currency)}` : "требует расчёта";
+      const tgSalesHtml =
+        `📦 <b>Новая B2B-заявка</b>\n${flag}\n` +
+        `• Клиент: <b>${escHtml(parsed.customer_name)}</b> (ИНН: <code>${escHtml(parsed.inn)}</code>)\n` +
+        `• Позиций: <b>${parsed.order_items.length}</b> | Сумма: <b>${sumTxt}</b>\n` +
+        `• Ключ идемпотентности: <code>${dedupeKey.slice(0, 12)}</code>`;
+
+      document.getElementById("tg-preview").innerHTML = tgSalesHtml;
+      await markStep("tg_sales", "success", { chat_id: "TELEGRAM_SALES_CHAT_ID", sent: true });
+
+      state.metrics.processed += 1;
+      await markStep("resp_ok", "success", {
+        http_status: 201,
+        status: "processed",
+        dedupe_key: dedupeKey,
+        needs_human_review: needsReview,
+        items_count: parsed.order_items.length
+      });
+      renderMetricsAndRedis();
+      setBanner("ok", `✅ Заявка обработана (201 Created). Нажмите «▶ Отправить заявку» ещё раз, чтобы проверить защиту от дублей в Redis!`);
+    }
+
+    // Wire UI events
+    document.getElementById("tab-wf1").addEventListener("click", () => switchTab("wf1"));
+    document.getElementById("tab-wf2").addEventListener("click", () => switchTab("wf2"));
+    document.getElementById("btn-run-wf1").addEventListener("click", () => runWorkflow1(null));
+    document.getElementById("btn-sim-401").addEventListener("click", () => runWorkflow1("401"));
+    document.getElementById("btn-sim-429").addEventListener("click", () => runWorkflow1("429"));
+    document.getElementById("btn-wf2-401").addEventListener("click", () =>
+      runErrorHandler("HTTP: Push Order to 1C / CRM", "401 Unauthorized: Bearer eyJhbGci.realSecret token rejected, api_key=topsecret99")
+    );
+    document.getElementById("btn-wf2-429").addEventListener("click", () =>
+      runErrorHandler("LLM: Extract Structured Order (JSON Schema)", "429 Too Many Requests: rate limit exceeded")
+    );
+    document.getElementById("btn-wf2-schema").addEventListener("click", () =>
+      runErrorHandler("Validate JSON Schema & Business Rules", "Validation failed: invalid Russian INN format (12345)")
+    );
+    document.getElementById("btn-clear-redis").addEventListener("click", () => {
+      state.redisDedupe.clear();
+      state.redisDlq = [];
+      state.metrics = { processed: 0, dupes: 0, saved: 0, dlq: 0 };
+      setBanner("", "");
+      renderMetricsAndRedis();
+    });
+
+    document.querySelectorAll(".preset-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.querySelectorAll(".preset-chip").forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+        state.activePreset = chip.dataset.preset;
+        document.getElementById("order-input").value = PRESETS[state.activePreset].text;
+      });
+    });
+
+    // Initial render
+    document.getElementById("order-input").value = PRESETS.pdf_valid.text;
+    renderCanvas();
+    renderInspector();
+    renderMetricsAndRedis();
+  </script>
+</body>
+</html>

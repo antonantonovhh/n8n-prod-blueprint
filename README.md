@@ -7,6 +7,8 @@
 
 Боевой шаблон развёртывания **self-hosted n8n в Queue Mode** на собственном Linux-сервере для команд ИИ-интеграции и автоматизации бизнеса: отказоустойчивая архитектура (`n8n-main` + масштабируемые `n8n-worker` + `PostgreSQL 16` + `Redis 7` + `Caddy HTTPS`), **2 готовых к импорту JSON-воркфлоу** (разбор PDF/текстовых заявок через LLM `JSON Schema` с Redis-дедупликацией и глобальный Error Handler с Dead-Letter Queue и алертами в Telegram) и **скрипт ночного бэкапа с SHA-256 проверкой целостности**.
 
+> **Интерактивная песочница обоих воркфлоу (без регистрации):** [antonantonovhh.github.io/n8n-prod-blueprint](https://antonantonovhh.github.io/n8n-prod-blueprint/) *(исходник: [`docs/index.html`](docs/index.html) — живой прогон PDF/текст заявки, проверка SHA-256 дедупликации в Redis, симуляция сбоев 401/429 с очисткой токенов и Dead-Letter Queue).*
+
 ---
 
 ## Архитектура Queue Mode
