@@ -9,6 +9,8 @@
 
 > **Интерактивная песочница обоих воркфлоу (без регистрации):** [antonantonovhh.github.io/n8n-prod-blueprint](https://antonantonovhh.github.io/n8n-prod-blueprint/) *(исходник: [`docs/index.html`](docs/index.html) — живой прогон PDF/текст заявки, проверка SHA-256 дедупликации в Redis, симуляция сбоев 401/429 с очисткой токенов и Dead-Letter Queue).*
 
+![Интерактивная веб-песочница n8n Queue Mode: живой прогон B2B-заявки, SHA-256 дедупликация в Redis и Node Inspector](docs/screenshots/sandbox_overview.png)
+
 ---
 
 ## Архитектура Queue Mode
